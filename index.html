@@ -559,7 +559,13 @@ let DB={att:[],wrong:{}};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.att)DB=s}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}};
 
-const S={view:"home",mode:"mock",sel:new Set(LES.map(l=>l.id)),nm:10,ne:3,src:"all",timer:true,instant:false,ex:null,tab:"sum"};
+const requestedUnit=new URLSearchParams(location.search).get('unit');
+const scope=/^[12]$/.test(requestedUnit||'')?Number(requestedUnit):0;
+const lessons=scope?LES.filter(l=>l.u===scope):LES;
+const ids=new Set(lessons.map(l=>l.id));
+const bank=scope?B.filter(q=>ids.has(q.l)):B;
+if(scope)document.title=`بنك أسئلة ${UNITS[scope]}`;
+const S={view:"home",mode:"mock",sel:new Set(ids),nm:10,ne:3,src:"all",timer:true,instant:false,ex:null,tab:"sum"};
 const app=document.getElementById("app");
 
 // ---------- mastery ----------
@@ -567,18 +573,19 @@ function mastery(){const m={};for(const a of DB.att)for(const k in a.les){m[k]=m
 
 // ---------- HOME ----------
 function home(){
- const cnt=id=>B.filter(b=>b.l==id).length, ma=mastery();
- const nwrong=Object.keys(DB.wrong).length;
+ const cnt=id=>bank.filter(b=>b.l==id).length, ma=mastery();
+ const nwrong=bank.filter(q=>Object.hasOwn(DB.wrong,q.id)).length;
  const lesRow=l=>{const m=ma[l.id],p=m&&m[1]?Math.round(m[0]/m[1]*100):null;
   return `<label class="les"><input type="checkbox" data-l="${l.id}" ${S.sel.has(l.id)?"checked":""}><span class="nm">${esc(l.n)}</span>`+
   (p==null?`<span class="ct">${ar(cnt(l.id))} سؤال</span>`:`<span class="ct">إتقانك ${ar(p)}٪</span><span class="mx"><i style="width:${p}%;background:${col(p)}"></i></span>`)+`</label>`};
  const modes=[["mock","امتحان شامل عشوائي","بنظام امتحان آخر الترم: ٣٠ درجة"],["custom","امتحان مخصص","تختار عدد الأسئلة ونوعها"],["wrong","امتحن في أخطائك",nwrong?`${ar(nwrong)} سؤال أخطأت فيه سابقًا`:"لا توجد أخطاء محفوظة بعد"]];
- const hist=DB.att.slice(-6).reverse();
+ const history=scope?DB.att.filter(a=>Object.keys(a.les||{}).length&&Object.keys(a.les).every(id=>ids.has(+id))):DB.att;
+ const hist=history.slice(-6).reverse();
  app.innerHTML=`
 <header class="band"><div class="wrap">
- <h1>بنك أسئلة التاريخ</h1>
+ <h1>${scope?`بنك أسئلة ${UNITS[scope]}`:"بنك أسئلة التاريخ"}</h1>
  <p>الصف الأول الثانوي، الفصل الدراسي الأول. أسئلة تقييمات الوزارة ونماذج الأضواء مع أسئلة جديدة بنفس الأنماط، ونموذج إجابة وتقرير تحليل بعد كل امتحان.</p>
- <div class="stats"><div><b>${ar(B.length)}</b><span>سؤال في البنك</span></div><div><b>${ar(B.filter(b=>b.t=="e").length)}</b><span>سؤال مقالي بنموذج إجابة</span></div><div><b>${ar(9)}</b><span>دروس في وحدتين</span></div><div><b>${ar(DB.att.length)}</b><span>امتحان أديته</span></div></div>
+ <div class="stats"><div><b>${ar(bank.length)}</b><span>سؤال في البنك</span></div><div><b>${ar(bank.filter(b=>b.t=="e").length)}</b><span>سؤال مقالي بنموذج إجابة</span></div><div><b>${ar(lessons.length)}</b><span>${scope?"دروس في الوحدة":"دروس في وحدتين"}</span></div><div><b>${ar(history.length)}</b><span>امتحان أديته</span></div></div>
 </div>${pyr()}</header>
 <main class="band"><div class="wrap grid">
  <section class="card">
@@ -598,15 +605,15 @@ function home(){
  </section>
  <section class="card">
   <h2>اختر الدروس</h2>
-  ${[1,2].map(u=>`<div class="unit"><h3><span>${UNITS[u]}</span><button data-unit="${u}">الكل</button></h3>${LES.filter(l=>l.u==u).map(lesRow).join("")}</div>`).join("")}
-  <div class="row"><button id="all">اختيار كل الدروس</button><button id="none">إلغاء الاختيار</button>${DB.att.length?`<button id="reset">مسح سجل نتائجي</button>`:""}</div>
+  ${(scope?[scope]:[1,2]).map(u=>`<div class="unit"><h3><span>${UNITS[u]}</span><button data-unit="${u}">الكل</button></h3>${LES.filter(l=>l.u==u).map(lesRow).join("")}</div>`).join("")}
+  <div class="row"><button id="all">اختيار كل الدروس</button><button id="none">إلغاء الاختيار</button>${!scope&&DB.att.length?`<button id="reset">مسح سجل نتائجي</button>`:""}</div>
  </section>
 </div></main>`;
  app.querySelectorAll("[data-l]").forEach(c=>c.onchange=()=>{c.checked?S.sel.add(+c.dataset.l):S.sel.delete(+c.dataset.l)});
  app.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;home()});
  app.querySelectorAll("[data-unit]").forEach(b=>b.onclick=()=>{const ls=LES.filter(l=>l.u==b.dataset.unit).map(l=>l.id);const all=ls.every(i=>S.sel.has(i));ls.forEach(i=>all?S.sel.delete(i):S.sel.add(i));home()});
  const g=id=>document.getElementById(id);
- g("all").onclick=()=>{LES.forEach(l=>S.sel.add(l.id));home()};
+ g("all").onclick=()=>{lessons.forEach(l=>S.sel.add(l.id));home()};
  g("none").onclick=()=>{S.sel.clear();home()};
  if(g("reset"))g("reset").onclick=()=>ask("مسح سجل نتائجك؟","سيتم حذف كل الامتحانات السابقة وقائمة الأخطاء من هذا المتصفح.","امسح",()=>{DB={att:[],wrong:{}};save();home()});
  if(g("nm"))g("nm").onchange=e=>S.nm=+e.target.value;
@@ -633,7 +640,7 @@ function pickSpread(pool,n,lessons){ // round-robin across lessons
 function build(){
  const ls=[...S.sel];const w=document.getElementById("warn");
  if(!ls.length){w.textContent="اختر درسًا واحدًا على الأقل.";return}
- let pool=B.filter(b=>S.sel.has(b.l));let items=[],title,mins;
+ let pool=bank.filter(b=>S.sel.has(b.l));let items=[],title,mins;
  if(S.mode=="mock"){
   const used=new Set();
   const take=(arr,n)=>{const r=pickSpread(arr.filter(q=>!used.has(q.id)),n,ls);r.forEach(q=>used.add(q.id));return r};
@@ -806,4 +813,4 @@ home();
 
 </script>
 </body>
-</html>
+ </html>
